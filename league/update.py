@@ -15,9 +15,10 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 
 
 def market_open(now):
+    # 定時実行の遅れに備えて米国は寄り付き2時間前から、引け後は東京の寄り付きまで続ける
     us, jp = now.astimezone(NY), now.astimezone(JST)
     m = lambda t: t.hour * 60 + t.minute
-    return (us.weekday() < 5 and 565 <= m(us) <= 985) or (jp.weekday() < 5 and 535 <= m(jp) <= 960)
+    return (us.weekday() < 5 and 450 <= m(us) <= 1140) or (jp.weekday() < 5 and 535 <= m(jp) <= 960)
 
 
 def daily(symbols, start):
@@ -27,9 +28,19 @@ def daily(symbols, start):
     begin = (dt.date.fromisoformat(start) - dt.timedelta(days=5)).isoformat()
     for s in symbols:
         try:
-            df = yf.Ticker(s).history(start=begin, interval="1d", auto_adjust=False)
+            tk = yf.Ticker(s)
+            df = tk.history(start=begin, interval="1d", auto_adjust=False)
+            meta = tk.history_metadata or {}
             df = df.dropna(subset=["Open", "Close"])
             out[s] = {i.strftime("%Y-%m-%d"): (float(r.Open), float(r.Close)) for i, r in df.iterrows()}
+            # 最新の日足には時間外の価格が入ることがあるため、通常取引の価格に置き換える
+            rp, rt = meta.get("regularMarketPrice"), meta.get("regularMarketTime")
+            if rp and rt and out[s] and s not in ("BTC-USD", "JPY=X"):
+                ts = rt.timestamp() if hasattr(rt, "timestamp") else float(rt)
+                day = dt.datetime.fromtimestamp(ts, JST if s.endswith(".T") else NY).strftime("%Y-%m-%d")
+                if day in out[s]:
+                    print(s, day, "日足", out[s][day], "通常取引", rp)
+                    out[s][day] = (out[s][day][0], float(rp))
         except Exception as e:
             print("取得失敗", s, e)
             out[s] = {}
