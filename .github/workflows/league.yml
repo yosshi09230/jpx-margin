@@ -1,0 +1,51 @@
+name: league-update
+# リターン大会の価格更新。市場が開いている間は1つの実行の中で10分ごとに更新を続ける
+# （GitHubの定時実行は遅延・欠落が多いため）。結果は league-data ブランチの data.json に上書き保存する。
+on:
+  schedule:
+    - cron: "13,43 * * * *"
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ["league/**", ".github/workflows/league.yml"]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: league-update
+  cancel-in-progress: ${{ github.event_name != 'schedule' }}
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -q yfinance requests
+      - name: 価格を更新
+        run: |
+          git config user.name "league-bot"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          mkdir -p /tmp/league
+          if git fetch -q --depth 1 origin league-data; then
+            git show FETCH_HEAD:data.json > /tmp/league/data.json
+          fi
+          publish() {
+            python league/update.py /tmp/league/data.json || return 1
+            blob=$(git hash-object -w /tmp/league/data.json)
+            tree=$(printf '100644 blob %s\tdata.json\n' "$blob" | git mktree)
+            commit=$(git commit-tree "$tree" -m "prices: $(date -u +%FT%H:%MZ)")
+            git push -q -f origin "$commit:refs/heads/league-data"
+          }
+          publish
+          end=$(( $(date +%s) + 19800 ))
+          while python league/update.py --is-open && [ "$(date +%s)" -lt "$end" ]; do
+            sleep 600
+            publish || echo "今回の更新は失敗。次回に再試行"
+          done
