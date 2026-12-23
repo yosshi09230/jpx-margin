@@ -115,7 +115,8 @@ function chart(d,on){
 }
 async function load(){try{const r=await fetch(URL_+"?t="+Math.floor(Date.now()/6e4),{cache:"no-store"});if(!r.ok)throw 0;D=await r.json();draw()}
   catch(e){if(!D){$("upd").textContent="";$("app").innerHTML='<p class="box msg">価格データを読み込めませんでした。通信状態を確認して、ページを再読み込みしてください。</p>'}}}
-async function loadBtc(){try{const r=await fetch("https://api.coinbase.com/v2/prices/BTC-USD/spot",{cache:"no-store"});btc=+(await r.json()).data.amount||btc;if(D)draw()}catch(e){}}
+const SRC=[["https://api.coinbase.com/v2/prices/BTC-USD/spot",j=>j.data.amount],["https://api.exchange.coinbase.com/products/BTC-USD/ticker",j=>j.price],["https://api.kraken.com/0/public/Ticker?pair=XBTUSD",j=>Object.values(j.result)[0].c[0]]];
+async function loadBtc(){for(const [u,f] of SRC){try{const v=+f(await (await fetch(u)).json());if(v>0){btc=v;document.body.dataset.btc=new URL(u).host;if(D)draw();return}}catch(e){}}}
 load();loadBtc();
 setInterval(()=>{if(!document.hidden)load()},120000);setInterval(()=>{if(!document.hidden)loadBtc()},60000);
 document.addEventListener("visibilitychange",()=>{if(!document.hidden){load();loadBtc()}});
