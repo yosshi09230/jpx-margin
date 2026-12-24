@@ -29,6 +29,7 @@ ol li:first-child{border-top:0}
 svg{display:block;width:100%;height:auto;touch-action:pan-y}
 svg text{fill:var(--t2);font-size:12px}
 #tip{position:absolute;top:10px;pointer-events:none;background:var(--sf);border:1px solid var(--ln);border-radius:8px;padding:6px 10px;font-size:13px;display:none;white-space:nowrap;box-shadow:0 2px 8px #0002}
+.tabs{display:flex;gap:6px;margin:0 0 10px}.tabs button{font:inherit;font-size:14px;padding:6px 14px;border:1px solid var(--ln);border-radius:8px;background:var(--sf);color:var(--t2);cursor:pointer}.tabs button[aria-pressed=true]{color:var(--t1);border-color:var(--t1);font-weight:700}
 .lg{display:flex;flex-wrap:wrap;gap:4px 16px;padding:0 8px 6px;font-size:13px}
 .pl{margin-bottom:14px}
 .ph{display:flex;justify-content:space-between;align-items:baseline;gap:10px;padding:12px 16px}
@@ -60,7 +61,7 @@ const gain=v=>{v=Math.round(v);return sg(v)+usd(Math.abs(v))};
 const cls=v=>v>=0.00005?"up":v<=-0.00005?"dn":"";
 const price=(v,c)=>c==="JPY"?"¥"+v.toLocaleString("ja-JP",{maximumFractionDigits:1}):usd(v,2);
 const md=d=>d==="start"?"開始":(+d.slice(0,4)%100)+"/"+(+d.slice(5,7))+"/"+(+d.slice(8,10));
-let D=null,btc=null;
+let D=null,btc=null,btcAt=0,span="1d";
 
 function live(){            // BTCだけはページ側で取得した最新価格に置き換えて再計算
   const d=JSON.parse(JSON.stringify(D)),a=d.assets.BTC;
@@ -80,7 +81,7 @@ function draw(){
   on.forEach((p,k)=>{const rk=1+on.filter(q=>q.value-p.value>.5).length;
     h+=`<li><span class="rk">${rk}</span><div><span class="nm"><i class="dot" style="background:var(--p${p.i})"></i>${esc(p.name)}</span><div class="s">${usd(p.value)}</div></div><div class="r"><div class="big ${cls(p.ret)}">${pct(p.ret)}</div><div class="s">${gain(p.value-d.capital)}</div></div></li>`});
   off.forEach(p=>h+=`<li><span class="rk">–</span><span class="nm"><i class="dot" style="background:var(--p${p.i})"></i>${esc(p.name)}</span><span class="s">銘柄の登録待ち</span></li>`);
-  h+='</ol><h2>リターンの推移（ドル建て）</h2><div class="box" id="chart"></div><details><summary>日別の数字を表で見る</summary><div class="box sc"><table><tr><th>日付</th>'+on.map(p=>`<th>${esc(p.name)}</th>`).join("")+'</tr>'+
+  h+=`</ol><h2>リターンの推移（ドル建て）</h2><div class="tabs">${[["1d","24時間"],["1w","1週間"],["all","全期間"]].map(([k,t])=>`<button data-k="${k}" aria-pressed="${k===span}">${t}</button>`).join("")}</div><div class="box" id="chart"></div>`+'<details><summary>日別の数字を表で見る</summary><div class="box sc"><table><tr><th>日付</th>'+on.map(p=>`<th>${esc(p.name)}</th>`).join("")+'</tr>'+
     d.history.slice().reverse().map(r=>`<tr><td>${md(r.d)}</td>`+on.map(p=>`<td>${pct(r.v[p.name]||0)}</td>`).join("")+"</tr>").join("")+'</table></div></details><h2>銘柄別</h2>';
   on.forEach(p=>{h+=`<section class="box pl"><div class="ph"><span class="nm"><i class="dot" style="background:var(--p${p.i})"></i>${esc(p.name)}</span><span>${usd(p.value)} <b class="${cls(p.ret)}">${pct(p.ret)}</b></span></div><table><tr><th>銘柄</th><th class="px">開始価格</th><th class="px">現在値</th><th>評価額</th><th>リターン</th></tr>`;
     p.holdings.forEach(x=>{const a=d.assets[x.s],t=x.s.replace(".T","");
@@ -88,18 +89,28 @@ function draw(){
         :`<td class="px">–</td><td class="px">–</td><td>${usd(x.value)}</td><td class="s nw">開始価格待ち</td></tr>`)});
     h+="</table></section>"});
   const jp=d.fx_base?`1ドル=${d.fx_base.toFixed(2)}円（現在 ${d.fx.toFixed(2)}円）`:"その時点のドル円";
-  h+=`<h2>ルール</h2><div class="box"><ul><li>元手は1人${usd(d.capital)}。選んだ銘柄に均等に投資し、途中の入れ替えはなし。</li><li>米国株は2026年12月23日の始値、BTCは同日の米国市場が開いた時刻（9:30 ET）の価格で購入。</li><li>日本株は東京市場の12月24日の始値（米国時間では12月23日の夕方）で購入し、${jp}でドルに換算。リターンには為替の影響も含む。</li><li>終了は2027年の最終取引日。株式分割は調整し、配当・手数料・税金は含めない。</li><li>株価は取引時間中に約10分ごとに取得。取得元の遅れを含め、最大30分ほど遅れることがある。BTCは1分ごとに更新。</li></ul></div><p class="sub">価格: Yahoo!ファイナンス、Coinbase。仮想の資金による競争で、投資の助言ではありません。</p>`;
-  $("app").innerHTML=h;chart(d,on);
+  h+=`<h2>ルール</h2><div class="box"><ul><li>元手は1人${usd(d.capital)}。選んだ銘柄に均等に投資し、途中の入れ替えはなし。</li><li>米国株は2026年12月23日の始値、BTCは同日の米国市場が開いた時刻（9:30 ET）の価格で購入。</li><li>日本株は東京市場の12月24日の始値（米国時間では12月23日の夕方）で購入し、${jp}でドルに換算。リターンには為替の影響も含む。</li><li>終了は2027年の最終取引日。株式分割は調整し、配当・手数料・税金は含めない。</li><li>株価は取引時間中に約10分ごとに取得。取得元の遅れを含め、最大30分ほど遅れることがある。BTCは1分ごとに更新。グラフの時刻は、見ている端末の時刻。</li></ul></div><p class="sub">価格: Yahoo!ファイナンス、Coinbase。仮想の資金による競争で、投資の助言ではありません。</p>`;
+  const op=document.querySelector("details")?.open;$("app").innerHTML=h;if(op)document.querySelector("details").open=true;
+  document.querySelectorAll(".tabs button").forEach(b=>b.onclick=()=>{span=b.dataset.k;draw()});chart(d,on);
+}
+const tm=t=>{const x=new Date(t*1000);return (x.getMonth()+1)+"/"+x.getDate()+" "+x.getHours()+":"+String(x.getMinutes()).padStart(2,"0")};
+function points(d){          // 10分ごとの記録 + いま表示中の値（BTCの最新価格を反映）
+  const names=d.players.map(p=>p.name),row=(t,v)=>({t,v:Object.fromEntries(names.map((q,i)=>[q,v[i]||0]))});
+  const a=d.intraday,end=Math.max(a[a.length-1][0],d.ended?0:btcAt),from=end-(span==="1d"?86400:604800);
+  const o=a.filter(x=>x[0]>=from).map(x=>row(x[0],x[1])),now=row(end,d.players.map(p=>p.ret));
+  if(o.length&&end-o[o.length-1].t<1)o[o.length-1]=now;else o.push(now);
+  return o.length>1?o:[row(a[a.length-2][0],a[a.length-2][1]),now];
 }
 function chart(d,on){
-  const el=$("chart"),W=Math.max(320,el.clientWidth-16),H=W<500?230:290,L=48,R=54,T=14,B=26,hs=d.history,n=hs.length;
+  const el=$("chart"),W=Math.max(320,el.clientWidth-16),H=W<500?230:290,L=48,R=54,T=14,B=26,intra=span!=="all"&&(d.intraday||[]).length>1;
+  const hs=intra?points(d):d.history,n=hs.length,md2=r=>intra?tm(r.t):md(r.d);
   let v=[0];hs.forEach(r=>on.forEach(p=>v.push((r.v[p.name]||0)*100)));
   let lo=Math.min(...v),hi=Math.max(...v),sp=Math.max(hi-lo,1),raw=sp/4,m=10**Math.floor(Math.log10(raw)),st=[1,2,5,10].map(k=>k*m).find(k=>k>=raw);
   lo=Math.floor(lo/st)*st;hi=Math.ceil(hi/st)*st;if(hi===lo)hi=lo+st;
-  const X=i=>L+(W-L-R)*(n>1?i/(n-1):0),Y=q=>T+(H-T-B)*(1-(q-lo)/(hi-lo));
+  const t0=hs[0].t,t1=hs[n-1].t,X=i=>L+(W-L-R)*(intra?(hs[i].t-t0)/(t1-t0||1):n>1?i/(n-1):0),Y=q=>T+(H-T-B)*(1-(q-lo)/(hi-lo));
   let s=`<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="参加者ごとのリターンの推移">`;
   for(let q=lo;q<=hi+st/9;q+=st){const z=Math.abs(q)<st/9;s+=`<line x1="${L}" x2="${W-R}" y1="${Y(q)}" y2="${Y(q)}" stroke="var(${z?"--t2":"--ln"})" stroke-width="1"/><text x="${L-6}" y="${Y(q)+4}" text-anchor="end">${z?0:+q.toFixed(2)}%</text>`}
-  const k=Math.min(n-1,W<500?2:4);for(let j=0;j<=k;j++){const i=Math.round(j*(n-1)/k);s+=`<text x="${X(i)}" y="${H-6}" text-anchor="middle">${md(hs[i].d)}</text>`}
+  const k=Math.min(n-1,W<500?2:4);for(let j=0;j<=k;j++){const i=Math.round(j*(n-1)/k);s+=`<text x="${X(i)}" y="${H-6}" text-anchor="middle">${md2(hs[i])}</text>`}
   const ends=on.map(p=>({p,y:Y((hs[n-1].v[p.name]||0)*100)})).sort((a,b)=>a.y-b.y);
   for(let i=1;i<ends.length;i++)if(ends[i].y-ends[i-1].y<15)ends[i].y=ends[i-1].y+15;
   const ov=ends.length?ends[ends.length-1].y-(H-B):0;if(ov>0)ends.forEach(e=>e.y-=ov);
@@ -107,16 +118,16 @@ function chart(d,on){
   ends.forEach(e=>s+=`<text x="${W-R+9}" y="${e.y+4}" style="fill:var(--t1);font-size:13px">${esc(e.p.name)}</text>`);
   s+=`<line id="cx" y1="${T}" y2="${H-B}" stroke="var(--t2)" stroke-dasharray="3 3" visibility="hidden"/></svg><div class="lg">${on.map(p=>`<span><i class="dot" style="background:var(--p${p.i})"></i>${esc(p.name)}</span>`).join("")}</div><div id="tip"></div>`;
   el.innerHTML=s;const sv=el.querySelector("svg"),tip=$("tip"),cx=$("cx");
-  sv.onpointermove=sv.onpointerdown=e=>{const b=sv.getBoundingClientRect(),x=(e.clientX-b.left)*W/b.width,i=Math.max(0,Math.min(n-1,Math.round((x-L)/(W-L-R)*(n-1))));
+  sv.onpointermove=sv.onpointerdown=e=>{const b=sv.getBoundingClientRect(),x=(e.clientX-b.left)*W/b.width,i=hs.reduce((b,_,j)=>Math.abs(X(j)-x)<Math.abs(X(b)-x)?j:b,0);
     cx.setAttribute("x1",X(i));cx.setAttribute("x2",X(i));cx.setAttribute("visibility","visible");
-    tip.innerHTML=`<b>${md(hs[i].d)}</b>`+on.map(p=>`<div><i class="dot" style="background:var(--p${p.i})"></i>${esc(p.name)} ${pct(hs[i].v[p.name]||0)}</div>`).join("");
+    tip.innerHTML=`<b>${md2(hs[i])}</b>`+on.map(p=>`<div><i class="dot" style="background:var(--p${p.i})"></i>${esc(p.name)} ${pct(hs[i].v[p.name]||0)}</div>`).join("");
     tip.style.display="block";const w=tip.offsetWidth;tip.style.left=(X(i)+w+24>W?Math.max(4,X(i)-w-6):X(i)+18)+"px"};
   sv.onpointerleave=()=>{tip.style.display="none";cx.setAttribute("visibility","hidden")};
 }
 async function load(){try{const r=await fetch(URL_+"?t="+Math.floor(Date.now()/6e4),{cache:"no-store"});if(!r.ok)throw 0;D=await r.json();draw()}
   catch(e){if(!D){$("upd").textContent="";$("app").innerHTML='<p class="box msg">価格データを読み込めませんでした。通信状態を確認して、ページを再読み込みしてください。</p>'}}}
 const SRC=[["https://api.coinbase.com/v2/prices/BTC-USD/spot",j=>j.data.amount],["https://api.exchange.coinbase.com/products/BTC-USD/ticker",j=>j.price],["https://api.kraken.com/0/public/Ticker?pair=XBTUSD",j=>Object.values(j.result)[0].c[0]]];
-async function loadBtc(){for(const [u,f] of SRC){try{const v=+f(await (await fetch(u)).json());if(v>0){btc=v;document.body.dataset.btc=new URL(u).host;if(D)draw();return}}catch(e){}}}
+async function loadBtc(){for(const [u,f] of SRC){try{const v=+f(await (await fetch(u)).json());if(v>0){btc=v;btcAt=Math.floor(Date.now()/1000);document.body.dataset.btc=new URL(u).host;if(D)draw();return}}catch(e){}}}
 load();loadBtc();
 setInterval(()=>{if(!document.hidden)load()},120000);setInterval(()=>{if(!document.hidden)loadBtc()},60000);
 document.addEventListener("visibilitychange",()=>{if(!document.hidden){load();loadBtc()}});

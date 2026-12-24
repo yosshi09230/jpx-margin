@@ -164,6 +164,69 @@ def compute(cfg, prev, now, px, btc_b, btc_n, fx_b):
             "fx": fx_now, "fx_base": fx_b, "assets": assets, "players": players, "history": hist}
 
 
+def bars5m(symbols, begin):
+    """{symbol: [(5分足の終わりの時刻epoch, 終値), ...]}"""
+    import yfinance as yf
+    out = {}
+    for s in symbols:
+        try:
+            df = yf.Ticker(s).history(start=begin.date() - dt.timedelta(days=1), interval="5m", auto_adjust=False)
+            df = df.dropna(subset=["Close"])
+            out[s] = [(int(i.timestamp()) + 300, float(c)) for i, c in df.Close.items()]
+        except Exception as e:
+            print("5分足の取得失敗", s, e)
+    return out
+
+
+def backfill(cfg, data, bars, t0, t1, step=600):
+    """t0〜t1 を step 秒ごとに再計算して [[epoch, [参加者順のリターン]], ...] を返す"""
+    import bisect
+    A, start = data["assets"], {}
+    for s in A:
+        d, tz, h, m = (cfg["jp_start"], JST, 9, 0) if s.endswith(".T") else (cfg["us_start"], NY, 9, 30)
+        start[s] = dt.datetime.combine(dt.date.fromisoformat(d), dt.time(h, m), tz).timestamp()
+    times = {k: [b[0] for b in v] for k, v in bars.items()}
+
+    def at(key, t):
+        i = bisect.bisect_right(times.get(key, []), t) - 1
+        return bars[key][i] if i >= 0 else None
+
+    def growth(s, t):
+        b = at("BTC-USD" if s == "BTC" else s, t)
+        if not A[s]["base"] or t <= start[s] or not b or b[0] <= start[s]:
+            return 1.0
+        px = b[1]
+        if s.endswith(".T"):
+            f = at("JPY=X", t)
+            px /= f[1] if f else data["fx"]
+        return px / A[s]["base_usd"]
+
+    return [[t, [round(sum(growth(s, t) for s in p["picks"]) / len(p["picks"]) - 1, 6) if p["picks"] else None
+                 for p in cfg["players"]]] for t in range(int(t0), int(t1), step)]
+
+
+def add_intraday(cfg, prev, data, now, get_bars=bars5m):
+    """直近8日分の10分ごとの推移。銘柄が変わったとき・取得が途切れたときは5分足から補う"""
+    sig = json.dumps([[p["name"], p["picks"]] for p in cfg["players"]], ensure_ascii=False)
+    begin = dt.datetime.combine(dt.date.fromisoformat(cfg["us_start"]), dt.time(9, 30), NY).timestamp()
+    t = int(now.timestamp())
+    old = prev.get("intraday", []) if prev.get("intraday_sig") == sig else []
+    keep = t - 8 * 86400
+    old = [x for x in old if x[0] >= keep]
+    if not data["ended"]:
+        t0 = old[-1][0] + 600 if old else max(begin, keep)
+        if t - t0 > 1200:
+            syms = ["BTC-USD" if s == "BTC" else s for s in data["assets"]] + ["JPY=X"]
+            bars = get_bars(syms, dt.datetime.fromtimestamp(t0, UTC))
+            if len(bars) == len(syms):
+                old += backfill(cfg, data, bars, t0, t - 300)
+            else:
+                sig = ""   # 一部の銘柄が取れなかったので、次回あらためて全体を作り直す
+        if t >= begin:
+            old.append([t, [round(p["ret"], 6) if "ret" in p else None for p in data["players"]]])
+    data["intraday"], data["intraday_sig"] = old, sig
+
+
 def main():
     now = dt.datetime.now(UTC)
     if "--is-open" in sys.argv:
@@ -180,8 +243,10 @@ def main():
     btc_b = prev.get("assets", {}).get("BTC", {}).get("base") or (btc_base(t_us) if now > t_us else None)
     fx_b = prev.get("fx_base") or (intraday_open("JPY=X", t_jp) if now > t_jp else None)
     data = compute(cfg, prev, now, px, btc_b, btc_now(), fx_b)
+    add_intraday(cfg, prev, data, now)
     with open(out, "w", encoding="utf-8") as f:
-        json.dump(data, f, ensure_ascii=False, indent=1, allow_nan=False)
+        json.dump(data, f, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
+    print("推移の点数", len(data["intraday"]))
     for s, a in data["assets"].items():
         print(s, a["base"], a["price"], a.get("ret"), "STALE" if a["stale"] else "")
     for p in data["players"]:
