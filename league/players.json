@@ -8,7 +8,7 @@
     {"name": "吉田", "picks": ["NVDA", "9984.T", "BTC", "7974.T"]},
     {"name": "小南", "picks": ["ADBE", "HIMS", "5838.T", "6702.T"]},
     {"name": "石津", "picks": []},
-    {"name": "宇仁", "picks": ["VT", "FNGS", "GLDM"]}
+    {"name": "宇仁", "picks": ["BTC", "VT", "FNGS", "GLDM"]}
   ],
   "names": {
     "NVDA": "NVIDIA", "9984.T": "ソフトバンクグループ", "BTC": "ビットコイン", "7974.T": "任天堂",
