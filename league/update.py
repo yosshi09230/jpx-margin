@@ -31,16 +31,17 @@ def daily(symbols, start):
             tk = yf.Ticker(s)
             df = tk.history(start=begin, interval="1d", auto_adjust=False)
             meta = tk.history_metadata or {}
-            df = df.dropna(subset=["Open", "Close"])
+            df = df.dropna(subset=["Open"])   # 終値だけ未配信の日があるため、終値の欠けは下で補う
             out[s] = {i.strftime("%Y-%m-%d"): (float(r.Open), float(r.Close)) for i, r in df.iterrows()}
             # 最新の日足には時間外の価格が入ることがあるため、通常取引の価格に置き換える
             rp, rt = meta.get("regularMarketPrice"), meta.get("regularMarketTime")
             if rp and rt and out[s] and s not in ("BTC-USD", "JPY=X"):
                 ts = rt.timestamp() if hasattr(rt, "timestamp") else float(rt)
                 day = dt.datetime.fromtimestamp(ts, JST if s.endswith(".T") else NY).strftime("%Y-%m-%d")
-                if day in out[s]:
+                if day in out[s] and abs(rp / out[s][day][0] - 1) < 0.9:
                     print(s, day, "日足", out[s][day], "通常取引", rp)
                     out[s][day] = (out[s][day][0], float(rp))
+            out[s] = {d: v for d, v in out[s].items() if v[1] == v[1]}   # 終値が欠けたままの日は除く
         except Exception as e:
             print("取得失敗", s, e)
             out[s] = {}
@@ -206,8 +207,9 @@ def backfill(cfg, data, bars, t0, t1, step=600):
 
 
 def add_intraday(cfg, prev, data, now, get_bars=bars5m):
-    """直近8日分の10分ごとの推移。銘柄が変わったとき・取得が途切れたときは5分足から補う"""
-    sig = json.dumps([[p["name"], p["picks"]] for p in cfg["players"]], ensure_ascii=False)
+    """直近8日分の10分ごとの推移。銘柄や開始価格が変わったとき・取得が途切れたときは5分足から補う"""
+    sig = json.dumps([[[p["name"], p["picks"]] for p in cfg["players"]],
+                      {s: round(a["base"], 2) for s, a in data["assets"].items() if a["base"]}], ensure_ascii=False)
     begin = dt.datetime.combine(dt.date.fromisoformat(cfg["us_start"]), dt.time(9, 30), NY).timestamp()
     t = int(now.timestamp())
     old = prev.get("intraday", []) if prev.get("intraday_sig") == sig else []
