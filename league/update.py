@@ -15,10 +15,11 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 
 
 def market_open(now):
-    # 定時実行の遅れに備えて米国は寄り付き2時間前から、引け後は東京の寄り付きまで続ける
-    us, jp = now.astimezone(NY), now.astimezone(JST)
-    m = lambda t: t.hour * 60 + t.minute
-    return (us.weekday() < 5 and 450 <= m(us) <= 1140) or (jp.weekday() < 5 and 535 <= m(jp) <= 960)
+    """更新を続ける時間帯: 日曜14:00 UTC（東京の月曜の寄り付き10時間前）〜金曜21:30 UTC（米国の引け後）。
+    平日は途切れさせず、週末だけ休む。日曜はGitHubの定時実行のどれか1回が届けば再開する"""
+    t = now.astimezone(UTC)
+    m = t.hour * 60 + t.minute
+    return {4: m <= 1290, 5: False, 6: m >= 840}.get(t.weekday(), True)
 
 
 def daily(symbols, start):

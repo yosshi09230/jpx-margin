@@ -1,6 +1,6 @@
 name: league-update
-# リターン大会の価格更新。市場が開いている間は1つの実行の中で10分ごとに更新を続ける
-# （GitHubの定時実行は遅延・欠落が多いため）。結果は league-data ブランチの data.json に上書き保存する。
+# リターン大会の価格更新。日曜〜金曜は1つの実行の中で10分ごとに更新を続け、約5時間半で次の実行を自分で起動して引き継ぐ
+# （GitHubの定時実行は何時間も届かないことがあるため、定時実行は週明けの再開と、止まったときの復帰にだけ使う）。結果は league-data ブランチの data.json に上書き保存する。
 on:
   schedule:
     - cron: "13,43 * * * *"
@@ -11,10 +11,11 @@ on:
 
 permissions:
   contents: write
+  actions: write   # 次の実行を自分で起動するため
 
 concurrency:
   group: league-update
-  cancel-in-progress: ${{ github.event_name != 'schedule' }}
+  cancel-in-progress: ${{ github.event_name == 'push' }}
 
 jobs:
   update:
@@ -43,9 +44,18 @@ jobs:
             commit=$(git commit-tree "$tree" -m "prices: $(date -u +%FT%H:%MZ)")
             git push -q -f origin "$commit:refs/heads/league-data"
           }
-          publish
+          publish || echo "最初の更新は失敗。次回に再試行"
           end=$(( $(date +%s) + 19800 ))
           while python league/update.py --is-open && [ "$(date +%s)" -lt "$end" ]; do
             sleep 600
             publish || echo "今回の更新は失敗。次回に再試行"
           done
+      - name: 次の実行に引き継ぐ
+        if: ${{ !cancelled() }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if python3 league/update.py --is-open; then
+            sleep 60
+            gh workflow run league.yml --ref main -R "$GITHUB_REPOSITORY"
+          fi
