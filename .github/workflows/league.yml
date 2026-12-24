@@ -45,7 +45,7 @@ jobs:
             git push -q -f origin "$commit:refs/heads/league-data"
           }
           publish || echo "最初の更新は失敗。次回に再試行"
-          end=$(( $(date +%s) + 1 ))
+          end=$(( $(date +%s) + 19800 ))
           while python league/update.py --is-open && [ "$(date +%s)" -lt "$end" ]; do
             sleep 600
             publish || echo "今回の更新は失敗。次回に再試行"
