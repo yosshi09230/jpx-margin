@@ -22,6 +22,13 @@ def market_open(now):
     return {4: m <= 1290, 5: False, 6: m >= 840}.get(t.weekday(), True)
 
 
+def trading(now):
+    """米国か東京の取引時間中（配信の遅れの分だけ後ろに余裕を持つ）。この間は更新間隔を短くする"""
+    us, jp = now.astimezone(NY), now.astimezone(JST)
+    m = lambda t: t.hour * 60 + t.minute
+    return (us.weekday() < 5 and 570 <= m(us) <= 985) or (jp.weekday() < 5 and 540 <= m(jp) <= 960)
+
+
 def daily(symbols, start):
     """{symbol: {date: (open, close)}} 株式分割は調整済み・配当は未調整"""
     import yfinance as yf
@@ -225,6 +232,8 @@ def add_intraday(cfg, prev, data, now, get_bars=bars5m):
                 old += backfill(cfg, data, bars, t0, t - 300)
             else:
                 sig = ""   # 一部の銘柄が取れなかったので、次回あらためて全体を作り直す
+        if len(old) > 1 and t - old[-2][0] < 570:
+            old.pop()   # 最後の点は最新値。約10分たつまでは置き換えて、点が増えすぎないようにする
         if t >= begin:
             old.append([t, [round(p["ret"], 6) if "ret" in p else None for p in data["players"]]])
     data["intraday"], data["intraday_sig"] = old, sig
@@ -234,6 +243,8 @@ def main():
     now = dt.datetime.now(UTC)
     if "--is-open" in sys.argv:
         return 0 if market_open(now) else 1
+    if "--is-trading" in sys.argv:
+        return 0 if trading(now) else 1
     out = sys.argv[1]
     cfg = json.load(open(os.path.join(HERE, "players.json"), encoding="utf-8"))
     prev = json.load(open(out, encoding="utf-8")) if os.path.exists(out) else {}

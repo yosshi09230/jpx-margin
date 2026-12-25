@@ -47,7 +47,7 @@ jobs:
           publish || echo "最初の更新は失敗。次回に再試行"
           end=$(( $(date +%s) + 19800 ))
           while python league/update.py --is-open && [ "$(date +%s)" -lt "$end" ]; do
-            sleep 600
+            if python league/update.py --is-trading; then sleep 150; else sleep 600; fi
             publish || echo "今回の更新は失敗。次回に再試行"
           done
       - name: 次の実行に引き継ぐ
