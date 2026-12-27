@@ -208,6 +208,8 @@ def backfill(cfg, data, bars, t0, t1, step=600):
             return 1 + A[s]["ret"]   # 値動きが取れないときは0%に戻さず、最新の値を使う
         if b[0] <= start[s]:
             return 1.0
+        if s != "BTC" and b == bars[s][-1] and t - b[0] >= 1200:
+            return 1 + A[s]["ret"]   # 引け後。5分足の最後は引けの価格とずれるので、正式な終値を使う
         px = b[1]
         if s.endswith(".T"):
             f = at("JPY=X", t)
@@ -220,7 +222,7 @@ def backfill(cfg, data, bars, t0, t1, step=600):
 
 def add_intraday(cfg, prev, data, now, get_bars=bars5m):
     """直近8日分の10分ごとの推移。銘柄や開始価格が変わったとき・取得が途切れたときは5分足から補う"""
-    sig = json.dumps([2, [[p["name"], p["picks"]] for p in cfg["players"]],
+    sig = json.dumps([3, [[p["name"], p["picks"]] for p in cfg["players"]],
                       {s: round(a["base"], 2) for s, a in data["assets"].items() if a["base"]}], ensure_ascii=False)
     begin = dt.datetime.combine(dt.date.fromisoformat(cfg["us_start"]), dt.time(9, 30), NY).timestamp()
     t = int(now.timestamp())
